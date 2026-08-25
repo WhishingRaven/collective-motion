@@ -1,0 +1,37 @@
+{
+  "pattern": "mill",
+  "rotation": "double",
+  "parameter_source": "authors' released reference interaction",
+  "coefficients": [
+    0.06008,
+    0.1793,
+    -0.2711,
+    0.2714
+  ],
+  "powers": [
+    0.006875,
+    0.03824,
+    0.4264
+  ],
+  "agents": 40,
+  "duration": 200.0,
+  "dt": 0.01,
+  "noise_std": 1.0,
+  "seed": 101,
+  "targets": {
+    "mean_radius": 4.0,
+    "mean_speed": 2.0,
+    "absolute_angular_momentum": 1.0,
+    "mean_pair_distance": 5.8
+  },
+  "final": {
+    "mean_radius": 3.620643463764769,
+    "radial_std": 0.7272168288313654,
+    "mean_pair_distance": 4.825990241523234,
+    "mean_speed": 1.9795502909564469,
+    "polarization": 0.11205586958641299,
+    "signed_angular_momentum": -0.23664784476933184,
+    "absolute_angular_momentum": 0.958731484161434,
+    "radial_rms_about_target": 0.8202168601778065
+  }
+}

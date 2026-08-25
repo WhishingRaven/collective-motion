@@ -1,0 +1,37 @@
+{
+  "pattern": "clumps",
+  "rotation": "double",
+  "parameter_source": "authors' released reference interaction",
+  "coefficients": [
+    -0.1076,
+    -4.643e-05,
+    0.8328,
+    -0.6884
+  ],
+  "powers": [
+    0.2932,
+    -0.04218,
+    -0.0004846
+  ],
+  "agents": 40,
+  "duration": 200.0,
+  "dt": 0.01,
+  "noise_std": 1.0,
+  "seed": 101,
+  "targets": {
+    "mean_radius": 4.0,
+    "mean_speed": 2.0,
+    "absolute_angular_momentum": 1.0,
+    "radial_rms_about_target": 0.5773502691896258
+  },
+  "final": {
+    "mean_radius": 3.9913016042617775,
+    "radial_std": 0.5886413413098288,
+    "mean_pair_distance": 5.114041993608911,
+    "mean_speed": 2.0083489432659674,
+    "polarization": 0.039859509760332465,
+    "signed_angular_momentum": -0.34417672611629885,
+    "absolute_angular_momentum": 0.9892913924930937,
+    "radial_rms_about_target": 0.5887056062137112
+  }
+}
