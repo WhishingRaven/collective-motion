@@ -1,4 +1,10 @@
-"""Physics-informed and target-pattern losses from Equations 2/3."""
+"""Physics-informed and collective-target losses from Equations 2 and 3.
+
+During PINN training this module compares a neural-network trajectory with the
+equation of motion and with the desired collective geometry.  It does not read
+trajectory data from disk: the target values are synthetic conditions from the
+paper's supplemental tables.
+"""
 
 from __future__ import annotations
 
@@ -15,14 +21,27 @@ from .network import TrajectoryPINN, trajectory_derivatives
 
 @dataclass(frozen=True)
 class LossOutput:
+    """Differentiable total loss plus named component tensors.
+
+    ``total`` remains attached to PyTorch's computational graph so callers can
+    invoke ``total.backward()``.  ``terms`` are kept as tensors for the same
+    reason; :meth:`scalar_terms` converts them only after optimisation work.
+    """
     total: torch.Tensor
     terms: dict[str, torch.Tensor]
 
     def scalar_terms(self) -> dict[str, float]:
+        """Return logging values without retaining a PyTorch graph.
+
+        ``detach`` stops gradient tracking, ``cpu`` makes device tensors
+        available to normal Python, and ``item`` converts each scalar tensor to
+        a Python ``float``.
+        """
         return {name: value.detach().cpu().item() for name, value in self.terms.items()}
 
 
 def _mse_to_scalar(values: torch.Tensor, target: float) -> torch.Tensor:
+    """Mean squared error against scalar target using PyTorch broadcasting."""
     return torch.mean(torch.square(values - target))
 
 
@@ -32,9 +51,27 @@ def compute_pattern_loss(
     time: torch.Tensor,
     config: PatternConfig,
 ) -> LossOutput:
+    """Build paper-specific total loss for a batch of PINN collocation times.
+
+    Args:
+        model: Trajectory PINN.  Given ``time`` shaped ``(Nt, 1)``, it predicts
+            positions shaped ``(Nt, N, 2)`` where ``Nt`` is number of
+            collocation times, ``N`` is agents, and final axis is ``x, y``.
+        interaction: Seven-parameter learned distancing law ``f(r)``.
+        time: Float tensor ``(Nt, 1)`` with ``requires_grad=True``.  PyTorch
+            autograd differentiates predicted positions with respect to it.
+        config: Non-learned target geometry and Table S1 loss weights.
+
+    Returns:
+        :class:`LossOutput` containing Equation 2 ODE residual, Equation 3
+        ground-truth terms, and weighted total loss.
+
+    The network predicts an entire trial trajectory only for training.  The
+    learned interaction parameters are what later drive independent simulation.
+    """
     positions = model(time)
     velocity, acceleration = trajectory_derivatives(positions, time)
-    force = interaction.pairwise_forces(positions)
+    force, distance = interaction.pairwise_force_and_distance(positions)
     propulsion = self_propulsion_torch(
         velocity, config.reference_speed, config.relaxation_time
     )
@@ -57,8 +94,8 @@ def compute_pattern_loss(
     signed_angular = cross.mean(dim=1) / angular_scale
     absolute_angular = torch.abs(cross).mean(dim=1) / angular_scale
 
-    delta = positions.unsqueeze(-2) - positions.unsqueeze(-3)
-    distance = torch.linalg.vector_norm(delta, dim=-1)
+    # Reuse distance returned while computing force; rebuilding this N-by-N
+    # tensor would add avoidable work to every Adam/L-BFGS closure call.
     off_diagonal = ~torch.eye(
         agent_count, dtype=torch.bool, device=positions.device
     )
