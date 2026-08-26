@@ -1,9 +1,9 @@
 """Fixed double- and single-mill targets from supplemental Tables S1/S3."""
 
-from .base import LossWeights, PatternConfig
+from .base import LossWeights, MillPatternConfig
 
 
-DOUBLE_CONFIG = PatternConfig(
+DOUBLE_CONFIG = MillPatternConfig(
     name="mill",
     radius=4.0,
     radial_width=8.0,
@@ -16,7 +16,7 @@ DOUBLE_CONFIG = PatternConfig(
     ),
 )
 
-SINGLE_CONFIG = PatternConfig(
+SINGLE_CONFIG = MillPatternConfig(
     name="mill",
     radius=4.0,
     radial_width=8.0,

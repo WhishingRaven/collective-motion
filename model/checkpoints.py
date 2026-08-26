@@ -23,14 +23,13 @@ from configs.base import PatternConfig
 from .interaction import PolynomialInteraction
 
 
-WEIGHT_FORMAT_VERSION = 1
+WEIGHT_FORMAT_VERSION = 2
 REQUIRED_WEIGHT_KEYS = frozenset(
     {
         "format_version",
         "coefficients",
         "powers",
         "pattern",
-        "rotation",
         "target_radius",
         "radial_width",
         "reference_speed",
@@ -63,7 +62,7 @@ class LearnedInteraction:
     coefficients: np.ndarray
     powers: np.ndarray
     pattern: str
-    rotation: str
+    rotation: str | None
     target_radius: float
     radial_width: float
     reference_speed: float
@@ -124,7 +123,7 @@ def _validated_interaction(
     coefficients: Any,
     powers: Any,
     pattern: str,
-    rotation: str,
+    rotation: str | None,
     target_radius: Any,
     radial_width: Any,
     reference_speed: Any,
@@ -145,8 +144,17 @@ def _validated_interaction(
         raise CheckpointError(
             f"weight file has unsupported pattern '{pattern}'; expected ring, clumps, or mill"
         )
-    if rotation not in {"double", "single"}:
-        raise CheckpointError("weight file rotation must be 'double' or 'single'")
+    if pattern == "mill":
+        if rotation not in {"double", "single"}:
+            raise CheckpointError(
+                "mill weight files require rotation 'double' or 'single'"
+            )
+    elif rotation not in {None, ""}:
+        raise CheckpointError(
+            "only mill weight files may contain a rotation; retrain this non-mill run"
+        )
+    else:
+        rotation = None
     try:
         values = {
             "target_radius": float(target_radius),
@@ -208,7 +216,7 @@ def make_learned_interaction(
         coefficients=coefficients,
         powers=powers,
         pattern=config.name,
-        rotation=config.rotation,
+        rotation=getattr(config, "rotation", None),
         target_radius=config.radius,
         radial_width=config.radial_width,
         reference_speed=config.reference_speed,
@@ -241,7 +249,6 @@ def save_interaction_weights(path: Path, learned: LearnedInteraction) -> None:
         coefficients=learned.coefficients.astype(np.float64),
         powers=learned.powers.astype(np.float64),
         pattern=np.asarray(learned.pattern),
-        rotation=np.asarray(learned.rotation),
         target_radius=np.asarray(learned.target_radius, dtype=np.float64),
         radial_width=np.asarray(learned.radial_width, dtype=np.float64),
         reference_speed=np.asarray(learned.reference_speed, dtype=np.float64),
@@ -253,6 +260,11 @@ def save_interaction_weights(path: Path, learned: LearnedInteraction) -> None:
         created_at_utc=np.asarray(learned.created_at_utc),
         run_id=np.asarray(learned.run_id),
         metadata_json=np.asarray(json.dumps(learned.metadata, sort_keys=True)),
+        **(
+            {"rotation": np.asarray(learned.rotation)}
+            if learned.rotation is not None
+            else {}
+        ),
     )
 
 
@@ -291,7 +303,6 @@ def save_training_checkpoint(
                 "coefficients": learned.coefficients.tolist(),
                 "powers": learned.powers.tolist(),
                 "pattern": learned.pattern,
-                "rotation": learned.rotation,
                 "target_radius": learned.target_radius,
                 "radial_width": learned.radial_width,
                 "reference_speed": learned.reference_speed,
@@ -303,6 +314,7 @@ def save_training_checkpoint(
                 "created_at_utc": learned.created_at_utc,
                 "run_id": learned.run_id,
                 "metadata": learned.metadata,
+                **({"rotation": learned.rotation} if learned.rotation is not None else {}),
             },
             "history": list(history),
             "final_terms": dict(final_terms),
@@ -325,9 +337,9 @@ def _load_npz(path: Path) -> LearnedInteraction:
                     + "; retrain with current train.py"
                 )
             version = int(raw["format_version"].item())
-            if version != WEIGHT_FORMAT_VERSION:
+            if version not in {1, WEIGHT_FORMAT_VERSION}:
                 raise CheckpointError(
-                    f"unsupported .npz weight format version {version}; expected {WEIGHT_FORMAT_VERSION}"
+                    f"unsupported .npz weight format version {version}; expected 1 or {WEIGHT_FORMAT_VERSION}"
                 )
             try:
                 metadata = json.loads(_scalar_text(raw["metadata_json"]))
@@ -335,11 +347,19 @@ def _load_npz(path: Path) -> LearnedInteraction:
                 raise CheckpointError("weight file metadata_json is not valid JSON") from error
             if not isinstance(metadata, Mapping):
                 raise CheckpointError("weight file metadata_json must encode a JSON object")
+            pattern = _required_text(raw, "pattern")
+            # Version 1 stored the mill default ``double`` for every pattern.
+            # Preserve those files but erase the meaningless non-mill value.
+            rotation = (
+                _required_text(raw, "rotation")
+                if pattern == "mill"
+                else None
+            )
             return _validated_interaction(
                 coefficients=raw["coefficients"],
                 powers=raw["powers"],
-                pattern=_required_text(raw, "pattern"),
-                rotation=_required_text(raw, "rotation"),
+                pattern=pattern,
+                rotation=rotation,
                 target_radius=raw["target_radius"].item(),
                 radial_width=raw["radial_width"].item(),
                 reference_speed=raw["reference_speed"].item(),
@@ -380,11 +400,12 @@ def _load_current_pt(path: Path) -> LearnedInteraction:
             ".pt checkpoint is missing learned_interaction; select its paired .npz file or retrain"
         )
     try:
+        pattern = str(learned["pattern"])
         return _validated_interaction(
             coefficients=learned["coefficients"],
             powers=learned["powers"],
-            pattern=str(learned["pattern"]),
-            rotation=str(learned["rotation"]),
+            pattern=pattern,
+            rotation=str(learned["rotation"]) if pattern == "mill" else None,
             target_radius=learned["target_radius"],
             radial_width=learned["radial_width"],
             reference_speed=learned["reference_speed"],
@@ -425,7 +446,11 @@ def _load_legacy_json(path: Path) -> LearnedInteraction:
             coefficients=payload["coefficients"],
             powers=payload["powers"],
             pattern=str(payload["pattern"]),
-            rotation=str(payload.get("rotation", "double")),
+            rotation=(
+                str(payload.get("rotation", "double"))
+                if str(payload["pattern"]) == "mill"
+                else None
+            ),
             target_radius=payload["radius"],
             radial_width=payload.get("radial_width", 0.0),
             reference_speed=payload.get("reference_speed", 2.0),

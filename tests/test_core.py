@@ -28,6 +28,7 @@ from model.checkpoints import (
 )
 from model.dynamics import initialize_agents
 from model.interaction import pairwise_forces_numpy
+from model.artifacts import default_artifact_stem
 from model.visualization import CLOCKWISE_COLOR, COUNTERCLOCKWISE_COLOR, rotation_colors
 
 
@@ -59,10 +60,38 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_alias_and_mill_modes(self) -> None:
         self.assertEqual(get_config("clump").name, "clumps")
+        self.assertFalse(hasattr(RING, "rotation"))
+        self.assertFalse(hasattr(get_config("clumps"), "rotation"))
         self.assertEqual(get_config("mill", rotation="single").rotation, "single")
         self.assertEqual(get_config("mill", rotation="double").rotation, "double")
+        with self.assertRaisesRegex(ValueError, "only applies to mill"):
+            get_config("ring", rotation="double")
         self.assertFalse(hasattr(RING, "reference_coefficients"))
         self.assertFalse(hasattr(RING, "reference_powers"))
+
+
+class ArtifactNameTests(unittest.TestCase):
+    """Default artifact names expose relevant physical/model controls."""
+
+    def test_default_stems_include_pattern_mode_agents_and_geometry(self) -> None:
+        self.assertEqual(
+            default_artifact_stem(
+                pattern="ring", rotation=None, agent_count=40, radius=4.0, radial_width=0.0
+            ),
+            "ring_n40_r4",
+        )
+        self.assertEqual(
+            default_artifact_stem(
+                pattern="mill", rotation="single", agent_count=40, radius=4.0, radial_width=8.0
+            ),
+            "mill_single_n40_r4",
+        )
+        self.assertEqual(
+            default_artifact_stem(
+                pattern="clumps", rotation=None, agent_count=40, radius=4.0, radial_width=2.0
+            ),
+            "clump_n40_r4_e2",
+        )
 
 
 class InteractionTests(unittest.TestCase):
@@ -231,8 +260,6 @@ class CommandLineTests(unittest.TestCase):
                     "--no-animation",
                     "--output-dir",
                     str(output_directory),
-                    "--run-name",
-                    "cli_test",
                 ],
                 cwd=REPOSITORY_ROOT,
                 text=True,
@@ -240,9 +267,10 @@ class CommandLineTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue((output_directory / "cli_test_summary.png").is_file())
-            self.assertTrue((output_directory / "cli_test_trajectory.npz").is_file())
-            metrics_path = output_directory / "cli_test_metrics.json"
+            pattern_directory = output_directory / "ring"
+            self.assertTrue((pattern_directory / "ring_n5_r4_summary.png").is_file())
+            self.assertTrue((pattern_directory / "ring_n5_r4_trajectory.npz").is_file())
+            metrics_path = pattern_directory / "ring_n5_r4_metrics.json"
             self.assertTrue(metrics_path.is_file())
             self.assertEqual(json.loads(metrics_path.read_text())["checkpoint_run_id"], "test_run")
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from math import sqrt
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,6 @@ class PatternConfig:
         name: Canonical pattern label stored in checkpoints.
         radius: Target mean distance from swarm centre of mass, in model length units.
         radial_width: Width ``epsilon`` of the clump radial interval. It is zero for a ring and is not a mill loss target.
-        rotation: ``"double"`` compares absolute angular momentum; ``"single"`` compares signed angular momentum.
         weights: Ground-truth loss weights from Table S1.
         noise_std: Standard deviation of acceleration noise used only by the independent numerical simulator, in model acceleration units.
         reference_speed: Self-propelled speed ``v0`` in Equation 1.
@@ -51,7 +51,6 @@ class PatternConfig:
     name: str
     radius: float
     radial_width: float
-    rotation: str
     weights: LossWeights
     noise_std: float = 1.0
     reference_speed: float = 2.0
@@ -100,3 +99,16 @@ class PatternConfig:
             radius=selected_radius,
             radial_width=selected_width,
         )
+
+
+@dataclass(frozen=True)
+class MillPatternConfig(PatternConfig):
+    """Pattern configuration with the mill-only rotation choice.
+
+    Ring and clump configurations use :class:`PatternConfig` directly and do
+    not expose a meaningless ``rotation`` attribute.  A double mill compares
+    absolute angular momentum, while a single mill compares signed angular
+    momentum.
+    """
+
+    rotation: Literal["double", "single"] = "double"

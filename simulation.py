@@ -17,6 +17,7 @@ import numpy as np
 
 from configs import get_config
 from model import collective_metrics, load_interaction_weights, simulate_rk4
+from model.artifacts import default_artifact_stem
 from model.checkpoints import CheckpointError, LearnedInteraction
 
 
@@ -77,7 +78,7 @@ def _simulation_targets(
         "mean_speed": loaded.reference_speed,
         (
             "signed_angular_momentum"
-            if config.rotation == "single"
+            if getattr(config, "rotation", None) == "single"
             else "absolute_angular_momentum"
         ): 1.0,
     }
@@ -143,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--run-name",
         default=None,
-        help="Optional safe basename. Default derives from checkpoint run ID and simulation seed.",
+        help="Optional safe custom basename. Default artifact names are stable and seed/timestamp-free.",
     )
     parser.add_argument(
         "--figure-path",
@@ -210,24 +211,46 @@ def _validate_args(args: argparse.Namespace) -> None:
         raise SimulationInputError("--noise cannot be negative")
 
 
-def _output_paths(args: argparse.Namespace, loaded: LearnedInteraction) -> dict[str, Path]:
-    """Derive sibling output names while allowing explicit plot/video paths."""
+def _output_paths(
+    args: argparse.Namespace,
+    loaded: LearnedInteraction,
+    agent_count: int,
+) -> dict[str, Path]:
+    """Place stable artifacts in a clean pattern folder by default.
 
-    output_dir = args.output_dir.expanduser()
+    Ring, clump, and mill outputs go below ``<output-dir>/ring``,
+    ``<output-dir>/clump``, and ``<output-dir>/mill``.  Only mill artifacts
+    include pattern, mill mode where applicable, ``n<agent_count>``, target
+    radius, and clump width. Changing ``--agents`` therefore cannot silently
+    overwrite a different-sized simulation. Seeds and timestamps remain
+    checkpoint metadata, not filenames.
+    """
+
+    output_root = args.output_dir.expanduser()
+    pattern_directory = output_root / ("clump" if loaded.pattern == "clumps" else loaded.pattern)
     try:
-        output_dir.mkdir(parents=True, exist_ok=True)
+        pattern_directory.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise SimulationInputError(
-            f"cannot create output directory '{output_dir}': {error}. Choose a writable --output-dir."
+            f"cannot create output directory '{pattern_directory}': {error}. Choose a writable --output-dir."
         ) from error
-    run_name = _safe_run_name(args.run_name or f"{loaded.run_id}_sim_seed{args.seed}")
-    figure = args.figure_path.expanduser() if args.figure_path else output_dir / f"{run_name}_summary.png"
-    video = args.video_path.expanduser() if args.video_path else output_dir / f"{run_name}.mp4"
+    run_name = _safe_run_name(
+        args.run_name
+        or default_artifact_stem(
+            pattern=loaded.pattern,
+            rotation=loaded.rotation,
+            agent_count=agent_count,
+            radius=loaded.target_radius,
+            radial_width=loaded.radial_width,
+        )
+    )
+    figure = args.figure_path.expanduser() if args.figure_path else pattern_directory / f"{run_name}_summary.png"
+    video = args.video_path.expanduser() if args.video_path else pattern_directory / f"{run_name}.mp4"
     return {
         "figure": figure,
         "video": video,
-        "trajectory": output_dir / f"{run_name}_trajectory.npz",
-        "metrics": output_dir / f"{run_name}_metrics.json",
+        "trajectory": pattern_directory / f"{run_name}_trajectory.npz",
+        "metrics": pattern_directory / f"{run_name}_metrics.json",
     }
 
 
@@ -240,8 +263,8 @@ def main() -> None:
         _validate_args(args)
         loaded = load_interaction_weights(args.weights.expanduser())
         config = _resolve_pattern(loaded, args.pattern, args.rotation)
-        paths = _output_paths(args, loaded)
         agent_count = args.agents if args.agents is not None else loaded.training_agent_count
+        paths = _output_paths(args, loaded, agent_count)
         noise_std = loaded.noise_std if args.noise is None else args.noise
     except (CheckpointError, SimulationInputError, ValueError) as error:
         parser.error(str(error))
@@ -312,7 +335,7 @@ def main() -> None:
         "weights_path": str(args.weights.expanduser()),
         "checkpoint_run_id": loaded.run_id,
         "pattern": config.name,
-        "rotation": config.rotation,
+        "rotation": getattr(config, "rotation", None),
         "learned_coefficients": loaded.coefficients.tolist(),
         "learned_powers": loaded.powers.tolist(),
         "agent_count": agent_count,

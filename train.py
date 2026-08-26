@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -22,6 +21,7 @@ import torch
 
 from configs import PatternConfig, get_config
 from model import PolynomialInteraction, TrajectoryPINN, compute_pattern_loss
+from model.artifacts import default_artifact_stem
 from model.checkpoints import (
     make_learned_interaction,
     save_interaction_weights,
@@ -118,7 +118,7 @@ def convergence_reached(config: PatternConfig, terms: dict[str, float]) -> bool:
     """Apply stopping thresholds used by authors' released notebooks."""
 
     angular_term = (
-        "signed_angular" if config.rotation == "single" else "absolute_angular"
+        "signed_angular" if getattr(config, "rotation", None) == "single" else "absolute_angular"
     )
     ode_limit = 0.4 if config.name == "mill" else 0.1
     return terms[angular_term] < 0.1 and terms["ode"] < ode_limit
@@ -395,8 +395,8 @@ def benchmark_devices(
         )
 
 
-def _run_id(pattern: str, rotation: str, seed: int, supplied: str | None) -> str:
-    """Create safe descriptive output prefix or validate user-provided name."""
+def _run_id(pattern: str, rotation: str | None, supplied: str | None) -> str:
+    """Create stable metadata ID without injecting seed or timestamp into names."""
 
     if supplied is not None:
         if not supplied.replace("-", "").replace("_", "").isalnum():
@@ -404,8 +404,7 @@ def _run_id(pattern: str, rotation: str, seed: int, supplied: str | None) -> str
                 "--run-name may contain only letters, digits, '-' and '_'"
             )
         return supplied
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    return f"{pattern}_{rotation}_seed{seed}_{timestamp}"
+    return f"{pattern}_{rotation}" if rotation is not None else pattern
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -465,7 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--log-every", type=int, default=25, help="Print every N epochs; 0 silences epoch logs.")
     parser.add_argument("--output-dir", type=Path, default=Path("results"), help="Directory for .npz/.pt/JSON outputs.")
-    parser.add_argument("--run-name", default=None, help="Optional safe basename shared by output files.")
+    parser.add_argument(
+        "--run-name",
+        default=None,
+        help="Optional safe custom basename; default artifact names are stable and seed/timestamp-free.",
+    )
     parser.add_argument(
         "--save-full-checkpoint",
         action=argparse.BooleanOptionalAction,
@@ -530,12 +533,18 @@ def main() -> None:
         lbfgs_device, lbfgs_probe = resolve_lbfgs_device(
             args.lbfgs_device, adam_device, dtype
         )
-        run_id = _run_id(config.name, config.rotation, args.seed, args.run_name)
+        rotation = getattr(config, "rotation", None)
+        run_id = _run_id(config.name, rotation, args.run_name)
     except (TrainingInputError, RuntimeConfigurationError, ValueError) as error:
         parser.error(str(error))
         return
 
-    print(f"Training {config.name} ({config.rotation}), dtype={args.dtype}")
+    pattern_label = (
+        f"{config.name} ({rotation})"
+        if rotation is not None
+        else config.name
+    )
+    print(f"Training {pattern_label}, dtype={args.dtype}")
     print(f"  Adam device: {adam_device} ({adam_probe.reason})")
     print(f"  L-BFGS device: {lbfgs_device} ({lbfgs_probe.reason})")
     best: TrainingAttempt | None = None
@@ -609,8 +618,9 @@ def main() -> None:
         return
 
     try:
-        output_dir = args.output_dir.expanduser()
-        output_dir.mkdir(parents=True, exist_ok=True)
+        output_root = args.output_dir.expanduser()
+        pattern_directory = output_root / ("clump" if config.name == "clumps" else config.name)
+        pattern_directory.mkdir(parents=True, exist_ok=True)
         model, interaction = _rebuild_cpu_modules(
             best,
             agent_count=args.agents,
@@ -650,11 +660,23 @@ def main() -> None:
             run_id=run_id,
             metadata=metadata,
         )
-        weights_path = output_dir / f"{run_id}.npz"
-        report_path = output_dir / f"{run_id}_training.json"
+        if args.run_name is None:
+            artifact_stem = default_artifact_stem(
+                pattern=config.name,
+                rotation=rotation,
+                agent_count=args.agents,
+                radius=config.radius,
+                radial_width=config.radial_width,
+            )
+            weights_path = pattern_directory / f"{artifact_stem}.npz"
+            report_path = pattern_directory / f"{artifact_stem}_training.json"
+            checkpoint_path = pattern_directory / f"{artifact_stem}.pt"
+        else:
+            weights_path = pattern_directory / f"{run_id}.npz"
+            report_path = pattern_directory / f"{run_id}_training.json"
+            checkpoint_path = pattern_directory / f"{run_id}.pt"
         save_interaction_weights(weights_path, learned)
         if args.save_full_checkpoint:
-            checkpoint_path = output_dir / f"{run_id}.pt"
             save_training_checkpoint(
                 checkpoint_path,
                 trajectory_model=model,

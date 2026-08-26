@@ -42,17 +42,23 @@ For a complete, intentionally tiny CPU pipeline run:
 python train.py ring \
   --agents 3 --duration 0.2 --dt 0.1 \
   --adam-epochs 1 --lbfgs-epochs 0 --retries 1 \
-  --device cpu --output-dir results/smoke --run-name smoke_ring
+  --device cpu --output-dir results/smoke
 
-python simulation.py --weights results/smoke/smoke_ring.npz \
+python simulation.py --weights results/smoke/ring/ring_n3_r4.npz \
   --agents 5 --duration 1 --dt 0.01 --sample-every 5 --noise 0 \
-  --output-dir results/smoke --run-name smoke_ring_sim
+  --output-dir results/smoke
 ```
 
 The first command creates learned weights. The second starts new agents from a
 seeded random state, solves the ODE with those exact weights, and writes a PNG,
 compressed trajectory, metrics JSON, and an MP4 (or GIF fallback). A smoke run
 only checks wiring; it is not evidence that a collective pattern converged.
+
+Default artifact names encode the physical setup, including when values are
+their defaults: `ring_n40_r4`, `mill_single_n40_r4`, and
+`clump_n40_r4_e2`. Here `n` is agent count, `r` target radius, and `e` clump
+radial width. This naming applies to both training outputs and independent
+simulation outputs; only seeds and timestamps stay in checkpoint metadata.
 
 ## What flows through the project
 
@@ -97,7 +103,7 @@ configs/
   ring.py             Ring target
   clumps.py           Clump target
   mill.py             Single- and double-mill targets
-  __init__.py         Pattern/rotation lookup
+  __init__.py         Pattern lookup; rotation is accepted only for mill
 model/
   network.py          Temporary time -> agent-position PINN and autograd derivatives
   interaction.py      Learnable polynomial f(r), vectorized pair forces
@@ -285,6 +291,9 @@ python train.py mill --rotation double
 python train.py mill --rotation single
 ```
 
+`--rotation` is mill-only. Ring and clump use `PatternConfig`, which has no
+`rotation` field; only `MillPatternConfig` exposes the `single`/`double` mode.
+
 The default is `--device auto --dtype float32`. It probes CUDA, then Apple MPS,
 then CPU using the higher-order-autograd and L-BFGS operations this PINN needs;
 it does not select an accelerator merely because it exists. The paper-scale
@@ -304,7 +313,7 @@ enumeration where one exists.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `pattern` | required | `ring`, `clump`/`clumps`, or `mill`. |
-| `--rotation {double,single}` | pattern default | Mill angular target; invalid for ring/clumps. |
+| `--rotation {double,single}` | mill default: `double` | Mill angular target; rejected for ring/clumps. |
 | `--agents N` | `40` | Agents represented by the temporary PINN. Must be at least 2. |
 | `--radius R` | pattern target | Positive target mean radius. |
 | `--clump-width EPSILON` | pattern target | Positive clump radial interval; only applied to clumps. |
@@ -322,8 +331,8 @@ enumeration where one exists.
 | `--lbfgs-device {same,auto,cpu,mps,cuda}` | `same` | L-BFGS backend. `same` avoids a transfer; `cpu` is useful for comparison. |
 | `--dtype {float32,float64}` | `float32` | Tensor precision. MPS rejects float64; CPU/CUDA can use it. |
 | `--log-every K` | `25` | Print every K epochs; `0` silences epoch lines. |
-| `--output-dir PATH` | `results` | Destination directory. |
-| `--run-name NAME` | generated UTC name | Safe output stem: letters, digits, `_`, `-`. |
+| `--output-dir PATH` | `results` | Output root; artifacts go in `ring`, `clump`, or `mill` subfolder. |
+| `--run-name NAME` | pattern/geometry stem | Optional custom safe stem; defaults encode pattern, mode, N, radius, and clump width without seed/timestamp. |
 | `--save-full-checkpoint` / `--no-save-full-checkpoint` | save | Write or omit optional `.pt` PINN state alongside required portable `.npz`. |
 | `--benchmark` | off | Time one genuine Adam and one L-BFGS step per usable device, then exit. |
 | `--benchmark-agents N` | `8` | Small agent count used only by `--benchmark`. |
@@ -336,7 +345,7 @@ incomplete file stops with an actionable error. Use the `.npz` printed by
 training whenever possible:
 
 ```bash
-python simulation.py --weights results/ring_double_seed7_YYYYMMDDTHHMMSSZ.npz
+python simulation.py --weights results/ring/ring_n40_r4.npz
 ```
 
 The default terminal-safe path writes a static summary, compressed trajectory,
@@ -347,10 +356,10 @@ animation frame color counter-clockwise agents orange and clockwise agents blue;
 colors are recalculated from instantaneous signed angular momentum.
 
 ```bash
-python simulation.py --weights results/my_run.npz \
+python simulation.py --weights results/mill/mill_double_n40_r4.npz \
   --agents 80 --duration 200 --dt 0.01 --sample-every 10 \
   --fps 20 --animation-stride 4 --trail-length 30 --show-velocity \
-  --output-dir results/independent --run-name my_run_seed101
+  --output-dir results
 ```
 
 `--pattern` and `--rotation` are optional validation labels. They must match
@@ -369,15 +378,15 @@ a safe string. Each row gives its allowed range where applicable.
 | --- | --- | --- |
 | `--weights PATH` | required | Selected learned `.npz` (recommended), current `.pt`, or explicitly selected legacy `.json`. No fallback exists. |
 | `--pattern NAME` | checkpoint | Optional matching pattern validation label. |
-| `--rotation {double,single}` | checkpoint | Optional matching mill-rotation validation label. |
+| `--rotation {double,single}` | mill checkpoint | Optional matching mill-rotation validation label; rejected for ring/clumps. |
 | `--agents N` | saved training N | New RK4 population size; at least 2. |
 | `--duration T` | `200` | Positive independent integration end time. |
 | `--dt DT` | `0.01` | Positive fixed RK4 step; `T/DT` must be integral. |
 | `--sample-every K` | `10` | Save every K integration steps; affects output storage, not the solution. |
 | `--noise SIGMA` | checkpoint value | Nonnegative acceleration-noise override; use `0` for deterministic ODE. |
 | `--seed S` | `101` | NumPy seed for the initial state and per-step noise. |
-| `--output-dir PATH` | `results` | Directory for derived artifacts. |
-| `--run-name NAME` | checkpoint run ID + seed | Safe basename for derived artifacts. |
+| `--output-dir PATH` | `results` | Output root; artifacts go in `ring`, `clump`, or `mill` subfolder. |
+| `--run-name NAME` | pattern/geometry stem | Optional custom safe basename; default records pattern, mill mode, N, radius, and clump width but no seed/timestamp. |
 | `--figure-path PATH` | derived PNG | Optional static summary PNG path. |
 | `--video-path PATH` | derived `.mp4` | Optional `.mp4` or `.gif`; default MP4 may fall back to GIF. |
 | `--animation` / `--no-animation` | animation | Export or skip video; static plot/data/metrics remain. |
@@ -390,8 +399,13 @@ a safe string. Each row gives its allowed range where applicable.
 | `--dpi DPI` | `144` | Positive raster rendering resolution. |
 | `--show` | off | Open the static summary after saving it; omit on a remote terminal. |
 
-Output names are `<run>_summary.png`, `<run>_trajectory.npz`,
-`<run>_metrics.json`, and `<run>.mp4` or `<run>.gif`.
+Default artifacts use `ring_n<N>_r<R>`, `mill_<mode>_n<N>_r<R>`, or
+`clump_n<N>_r<R>_e<E>` as their shared stem. For example, training writes
+`results/ring/ring_n40_r4.npz` and simulation writes
+`results/ring/ring_n40_r4.mp4` plus `_summary.png`, `_trajectory.npz`, and
+`_metrics.json`. `<N>` is the actual training or simulation agent count;
+changing `--agents`, `--radius`, or clump width produces distinct default
+files.
 
 ## Checkpoint design
 
@@ -400,7 +414,7 @@ larger `.pt` file containing the temporary PINN `state_dict` for analysis or
 continued work. Simulation can read either, but `.npz` is preferred because it
 uses NumPy arrays and JSON metadata with `allow_pickle=False`.
 
-The `.npz` format currently has `format_version = 1` and all of these required
+The `.npz` format currently has `format_version = 2` and all of these required
 keys:
 
 | Required key | Shape / stored dtype | Meaning and units |
@@ -408,7 +422,8 @@ keys:
 | `format_version` | scalar `int64` | Schema version; required to select compatible loader rules. |
 | `coefficients` | `(4,) float64` | Learned `[a1, a2, a3, a4]`; force/acceleration units depend on their paired powers. |
 | `powers` | `(3,) float64` | Learned dimensionless `[n1, n2, n3]` exponents. |
-| `pattern`, `rotation` | scalar Unicode | Supported collective target identity. |
+| `pattern` | scalar Unicode | Supported collective target identity. |
+| `rotation` | scalar Unicode, mill only | Mill mode (`single`/`double`); absent for ring/clump. Version 1 files with non-mill `double` are read compatibly and normalized away. |
 | `target_radius`, `radial_width` | scalar `float64` | Model length units; geometric training/simulation context. |
 | `reference_speed` | scalar `float64` | Model length/time units (`v0`). |
 | `relaxation_time` | scalar `float64` | Model time units (`tau0`). |
@@ -432,7 +447,7 @@ To inspect a portable run without executing it:
 ```bash
 python - <<'PY'
 import numpy as np
-with np.load("results/my_run.npz", allow_pickle=False) as run:
+with np.load("results/ring/ring_n40_r4.npz", allow_pickle=False) as run:
     print(run.files)
     print(run["coefficients"], run["powers"])
 PY

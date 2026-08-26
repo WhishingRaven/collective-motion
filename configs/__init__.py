@@ -1,6 +1,6 @@
 """Pattern-target lookup used by both training and checkpoint validation."""
 
-from .base import LossWeights, PatternConfig
+from .base import LossWeights, MillPatternConfig, PatternConfig
 from .clumps import CONFIG as CLUMPS
 from .mill import DOUBLE_CONFIG as MILL_DOUBLE
 from .mill import SINGLE_CONFIG as MILL_SINGLE
@@ -16,8 +16,12 @@ def get_config(name: str, *, rotation: str | None = None) -> PatternConfig:
     """
     normalized = name.lower().strip()
     if normalized == "ring":
+        if rotation is not None:
+            raise ValueError("--rotation only applies to mill")
         return RING
     if normalized in {"clump", "clumps"}:
+        if rotation is not None:
+            raise ValueError("--rotation only applies to mill")
         return CLUMPS
     if normalized == "mill":
         if rotation in {None, "double"}:
@@ -34,6 +38,7 @@ __all__ = [
     "MILL_SINGLE",
     "RING",
     "LossWeights",
+    "MillPatternConfig",
     "PatternConfig",
     "get_config",
 ]

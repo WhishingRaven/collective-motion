@@ -7,7 +7,6 @@ CONFIG = PatternConfig(
     name="clumps",
     radius=4.0,
     radial_width=2.0,
-    rotation="double",
     weights=LossWeights(
         center=1.0,
         radius=1.0,
