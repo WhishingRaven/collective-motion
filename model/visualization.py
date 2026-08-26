@@ -19,6 +19,13 @@ if TYPE_CHECKING:
     from .dynamics import Trajectory
 
 
+COUNTERCLOCKWISE_COLOR = "#e4572e"
+"""Orange: positive planar angular momentum, hence counter-clockwise motion."""
+
+CLOCKWISE_COLOR = "#2878b5"
+"""Blue: negative planar angular momentum, hence clockwise motion."""
+
+
 class AnimationExportError(RuntimeError):
     """Raised when neither requested video writer nor a safe fallback exists."""
 
@@ -91,6 +98,27 @@ def _axis_limits(positions: np.ndarray) -> tuple[tuple[float, float], tuple[floa
     )
 
 
+def rotation_colors(positions: np.ndarray, velocities: np.ndarray) -> np.ndarray:
+    """Return per-agent orange/blue colors from instantaneous rotation direction.
+
+    Args:
+        positions: Current agent coordinates shaped ``(N, 2)``.
+        velocities: Current agent velocities shaped ``(N, 2)``.
+
+    Returns:
+        Unicode array shaped ``(N,)``.  Orange marks nonnegative signed
+        angular momentum (counter-clockwise); blue marks negative signed
+        angular momentum (clockwise), using positions relative to the current
+        center of mass.  Recomputing this each animation frame handles agents
+        that reverse direction during a transient rather than assigning a
+        fixed color from the final state.
+    """
+
+    centred = positions - positions.mean(axis=0)
+    cross = centred[:, 0] * velocities[:, 1] - centred[:, 1] * velocities[:, 0]
+    return np.where(cross >= 0.0, COUNTERCLOCKWISE_COLOR, CLOCKWISE_COLOR)
+
+
 def save_summary_figure(
     *,
     trajectory: "Trajectory",
@@ -135,9 +163,7 @@ def save_summary_figure(
     final = trajectory.positions[-1]
     final_velocity = trajectory.velocities[-1]
     centre = final.mean(axis=0)
-    centred = final - centre
-    cross = centred[:, 0] * final_velocity[:, 1] - centred[:, 1] * final_velocity[:, 0]
-    colors = np.where(cross >= 0.0, "#e4572e", "#2878b5")
+    colors = rotation_colors(final, final_velocity)
     tail_start = max(0, len(trajectory.times) - 30)
     for agent in range(final.shape[0]):
         axes[1].plot(
@@ -248,14 +274,19 @@ def save_animation(
     )
 
     initial = trajectory.positions[frame_indices[0]]
-    points = axis.scatter(initial[:, 0], initial[:, 1], s=38, color="#2878b5", zorder=3)
-    trails = [axis.plot([], [], color="#2878b5", alpha=0.35, linewidth=0.8)[0] for _ in range(initial.shape[0])]
+    initial_velocity = trajectory.velocities[frame_indices[0]]
+    initial_colors = rotation_colors(initial, initial_velocity)
+    points = axis.scatter(initial[:, 0], initial[:, 1], s=38, c=initial_colors, zorder=3)
+    trails = [
+        axis.plot([], [], color=initial_colors[agent], alpha=0.35, linewidth=0.8)[0]
+        for agent in range(initial.shape[0])
+    ]
     quiver = None
     if settings.show_velocity:
-        velocity = trajectory.velocities[frame_indices[0]]
+        velocity = initial_velocity
         quiver = axis.quiver(
             initial[:, 0], initial[:, 1], velocity[:, 0], velocity[:, 1],
-            angles="xy", scale_units="xy", scale=2.0, width=0.006, color="#1f4e79", zorder=4,
+            angles="xy", scale_units="xy", scale=2.0, width=0.006, color=initial_colors, zorder=4,
         )
 
     def update(animation_frame: int):
@@ -264,16 +295,20 @@ def save_animation(
         frame = int(frame_indices[animation_frame])
         position = trajectory.positions[frame]
         velocity = trajectory.velocities[frame]
+        colors = rotation_colors(position, velocity)
         points.set_offsets(position)
+        points.set_color(colors)
         start = max(0, frame - settings.trail_length * settings.frame_stride)
         for agent, line in enumerate(trails):
             line.set_data(
                 trajectory.positions[start : frame + 1, agent, 0],
                 trajectory.positions[start : frame + 1, agent, 1],
             )
+            line.set_color(colors[agent])
         if quiver is not None:
             quiver.set_offsets(position)
             quiver.set_UVC(velocity[:, 0], velocity[:, 1])
+            quiver.set_color(colors)
         axis.set_title(f"{pattern.capitalize()} | t = {trajectory.times[frame]:.2f}")
         artists = [points, *trails]
         if quiver is not None:

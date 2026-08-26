@@ -342,7 +342,9 @@ python simulation.py --weights results/ring_double_seed7_YYYYMMDDTHHMMSSZ.npz
 The default terminal-safe path writes a static summary, compressed trajectory,
 metrics JSON, and a video. It tries MP4 with FFmpeg. If FFmpeg is absent but
 Pillow is installed, it writes the same basename as a GIF and prints why. Use
-`--no-animation` for quick numerical checks only.
+`--no-animation` for quick numerical checks only. Both the final PNG and every
+animation frame color counter-clockwise agents orange and clockwise agents blue;
+colors are recalculated from instantaneous signed angular momentum.
 
 ```bash
 python simulation.py --weights results/my_run.npz \

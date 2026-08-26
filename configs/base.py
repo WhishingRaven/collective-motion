@@ -37,15 +37,11 @@ class PatternConfig:
 
     Args:
         name: Canonical pattern label stored in checkpoints.
-        radius: Target mean distance from swarm centre of mass, in model
-            length units.
-        radial_width: Width ``epsilon`` of the clump radial interval.  It is
-            zero for a ring and is not a mill loss target.
-        rotation: ``"double"`` compares absolute angular momentum; ``"single"``
-            compares signed angular momentum.
+        radius: Target mean distance from swarm centre of mass, in model length units.
+        radial_width: Width ``epsilon`` of the clump radial interval. It is zero for a ring and is not a mill loss target.
+        rotation: ``"double"`` compares absolute angular momentum; ``"single"`` compares signed angular momentum.
         weights: Ground-truth loss weights from Table S1.
-        noise_std: Standard deviation of acceleration noise used only by the
-            independent numerical simulator, in model acceleration units.
+        noise_std: Standard deviation of acceleration noise used only by the independent numerical simulator, in model acceleration units.
         reference_speed: Self-propelled speed ``v0`` in Equation 1.
         relaxation_time: Speed-relaxation time ``tau0`` in Equation 1.
 

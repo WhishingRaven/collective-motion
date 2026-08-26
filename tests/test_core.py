@@ -28,6 +28,7 @@ from model.checkpoints import (
 )
 from model.dynamics import initialize_agents
 from model.interaction import pairwise_forces_numpy
+from model.visualization import CLOCKWISE_COLOR, COUNTERCLOCKWISE_COLOR, rotation_colors
 
 
 TEST_COEFFICIENTS = (0.0125, -0.003, 0.0004, 0.0)
@@ -107,6 +108,19 @@ class DynamicsTests(unittest.TestCase):
         self.assertTrue(np.isfinite(first.positions).all())
         np.testing.assert_array_equal(first.positions, second.positions)
         np.testing.assert_array_equal(first.velocities, second.velocities)
+
+
+class VisualizationTests(unittest.TestCase):
+    """Animation and summary use the same signed-rotation color convention."""
+
+    def test_rotation_colors_distinguish_clockwise_and_counterclockwise(self) -> None:
+        positions = np.array([[1.0, 0.0], [0.0, 1.0]])
+        velocities = np.array([[0.0, 1.0], [1.0, 0.0]])
+        colors = rotation_colors(positions, velocities)
+        np.testing.assert_array_equal(
+            colors,
+            np.array([COUNTERCLOCKWISE_COLOR, CLOCKWISE_COLOR]),
+        )
 
 
 class LossTests(unittest.TestCase):
