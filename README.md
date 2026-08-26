@@ -353,7 +353,9 @@ metrics JSON, and a video. It tries MP4 with FFmpeg. If FFmpeg is absent but
 Pillow is installed, it writes the same basename as a GIF and prints why. Use
 `--no-animation` for quick numerical checks only. Both the final PNG and every
 animation frame color counter-clockwise agents orange and clockwise agents blue;
-colors are recalculated from instantaneous signed angular momentum.
+colors are recalculated from instantaneous signed angular momentum. The summary
+PNG is a 2-by-2 panel: initial state, final state, collective metrics, and the
+selected checkpoint's learned radial force curve `f(r)`.
 
 ```bash
 python simulation.py --weights results/mill/mill_double_n40_r4.npz \

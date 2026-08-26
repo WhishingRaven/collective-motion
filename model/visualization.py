@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .interaction import radial_magnitude_numpy
+
 if TYPE_CHECKING:
     from .dynamics import Trajectory
 
@@ -119,35 +121,61 @@ def rotation_colors(positions: np.ndarray, velocities: np.ndarray) -> np.ndarray
     return np.where(cross >= 0.0, COUNTERCLOCKWISE_COLOR, CLOCKWISE_COLOR)
 
 
+def interaction_curve(
+    *,
+    coefficients: np.ndarray,
+    powers: np.ndarray,
+    maximum_distance: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sample the checkpoint's learned radial force ``f(r)`` for plotting.
+
+    The first sample is a small positive distance rather than zero because
+    negative learned exponents can make the polynomial singular at an exact
+    collision. This changes neither training nor RK4 integration; it only
+    defines a readable domain for the diagnostic curve.
+    """
+
+    if maximum_distance <= 0.0 or not np.isfinite(maximum_distance):
+        raise ValueError("interaction plot maximum distance must be finite and positive")
+    minimum_distance = max(1.0e-3, maximum_distance * 1.0e-3)
+    distance = np.linspace(minimum_distance, maximum_distance, 400)
+    return distance, radial_magnitude_numpy(distance, coefficients, powers)
+
+
 def save_summary_figure(
     *,
     trajectory: "Trajectory",
     metrics: dict[str, np.ndarray],
     pattern: str,
     target_radius: float,
+    coefficients: np.ndarray,
+    powers: np.ndarray,
     output_path: Path,
     figure_width: float,
     figure_height: float,
     dpi: int,
     interactive: bool,
 ) -> None:
-    """Save initial/final-state and metric summary PNG without a GUI requirement.
+    """Save a 2-by-2 state, metric, and learned-force summary PNG.
 
-    The final plot colours clockwise and counter-clockwise agents differently.
-    For a double mill, both colours can coexist while normalized *absolute*
-    angular momentum approaches one.
+    Panels are initial state, final state, collective metrics, and the actual
+    checkpoint-derived radial interaction ``f(r)``. The final plot colours
+    clockwise and counter-clockwise agents differently. For a double mill,
+    both colours can coexist while normalized *absolute* angular momentum
+    approaches one.
     """
 
     plt = configure_pyplot(interactive=interactive)
     figure, axes = plt.subplots(
-        1,
-        3,
-        figsize=(figure_width * 3.0, figure_height),
+        2,
+        2,
+        figsize=(figure_width * 2.0, figure_height * 2.0),
         constrained_layout=True,
     )
+    initial_axis, final_axis, metrics_axis, interaction_axis = axes.flat
     initial = trajectory.positions[0]
-    axes[0].scatter(initial[:, 0], initial[:, 1], s=34, color="0.35")
-    axes[0].quiver(
+    initial_axis.scatter(initial[:, 0], initial[:, 1], s=34, color="0.35")
+    initial_axis.quiver(
         initial[:, 0],
         initial[:, 1],
         trajectory.velocities[0, :, 0],
@@ -158,7 +186,7 @@ def save_summary_figure(
         width=0.007,
         color="0.2",
     )
-    axes[0].set_title("Initial state")
+    initial_axis.set_title("Initial state")
 
     final = trajectory.positions[-1]
     final_velocity = trajectory.velocities[-1]
@@ -166,15 +194,15 @@ def save_summary_figure(
     colors = rotation_colors(final, final_velocity)
     tail_start = max(0, len(trajectory.times) - 30)
     for agent in range(final.shape[0]):
-        axes[1].plot(
+        final_axis.plot(
             trajectory.positions[tail_start:, agent, 0],
             trajectory.positions[tail_start:, agent, 1],
             color=colors[agent],
             alpha=0.35,
             linewidth=0.8,
         )
-    axes[1].scatter(final[:, 0], final[:, 1], s=38, c=colors, zorder=2)
-    axes[1].quiver(
+    final_axis.scatter(final[:, 0], final[:, 1], s=38, c=colors, zorder=2)
+    final_axis.quiver(
         final[:, 0],
         final[:, 1],
         final_velocity[:, 0],
@@ -186,29 +214,50 @@ def save_summary_figure(
         color=colors,
         zorder=3,
     )
-    axes[1].add_patch(
+    final_axis.add_patch(
         plt.Circle(centre, target_radius, fill=False, linestyle="--", color="0.25", alpha=0.5)
     )
-    axes[1].set_title(f"Final {pattern} state")
+    final_axis.set_title(f"Final {pattern} state")
 
-    axes[2].plot(trajectory.times, metrics["mean_radius"], label="mean radius")
-    axes[2].plot(
+    metrics_axis.plot(trajectory.times, metrics["mean_radius"], label="mean radius")
+    metrics_axis.plot(
         trajectory.times,
         metrics["absolute_angular_momentum"],
         label="absolute angular momentum",
     )
-    axes[2].plot(
+    metrics_axis.plot(
         trajectory.times,
         metrics["signed_angular_momentum"],
         label="signed angular momentum",
     )
-    axes[2].axhline(target_radius, linestyle="--", color="0.3", linewidth=1.0)
-    axes[2].set_xlabel("Time")
-    axes[2].set_title("Collective metrics")
-    axes[2].legend(fontsize=8)
-    axes[2].grid(alpha=0.2)
+    metrics_axis.axhline(target_radius, linestyle="--", color="0.3", linewidth=1.0)
+    metrics_axis.set_xlabel("Time")
+    metrics_axis.set_title("Collective metrics")
+    metrics_axis.legend(fontsize=8)
+    metrics_axis.grid(alpha=0.2)
 
-    for axis in axes[:2]:
+    all_pair_distances = np.linalg.norm(
+        trajectory.positions[:, :, np.newaxis, :]
+        - trajectory.positions[:, np.newaxis, :, :],
+        axis=-1,
+    )
+    curve_distance, curve_force = interaction_curve(
+        coefficients=coefficients,
+        powers=powers,
+        maximum_distance=max(float(np.max(all_pair_distances)), target_radius * 2.0),
+    )
+    finite_curve = np.isfinite(curve_force)
+    interaction_axis.plot(
+        curve_distance[finite_curve], curve_force[finite_curve], color="#5b3c88", label="learned f(r)"
+    )
+    interaction_axis.axhline(0.0, color="0.3", linewidth=1.0)
+    interaction_axis.set_xlabel("Pair distance r")
+    interaction_axis.set_ylabel("Radial force f(r)")
+    interaction_axis.set_title("Learned interaction law")
+    interaction_axis.grid(alpha=0.2)
+    interaction_axis.legend(fontsize=8)
+
+    for axis in (initial_axis, final_axis):
         axis.set_aspect("equal", adjustable="box")
         axis.grid(alpha=0.15)
         axis.set_xlabel("x")

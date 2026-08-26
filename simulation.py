@@ -297,6 +297,8 @@ def main() -> None:
             metrics=metrics,
             pattern=config.name,
             target_radius=config.radius,
+            coefficients=loaded.coefficients,
+            powers=loaded.powers,
             output_path=paths["figure"],
             figure_width=args.figure_width,
             figure_height=args.figure_height,

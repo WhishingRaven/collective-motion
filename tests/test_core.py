@@ -29,7 +29,12 @@ from model.checkpoints import (
 from model.dynamics import initialize_agents
 from model.interaction import pairwise_forces_numpy
 from model.artifacts import default_artifact_stem
-from model.visualization import CLOCKWISE_COLOR, COUNTERCLOCKWISE_COLOR, rotation_colors
+from model.visualization import (
+    CLOCKWISE_COLOR,
+    COUNTERCLOCKWISE_COLOR,
+    interaction_curve,
+    rotation_colors,
+)
 
 
 TEST_COEFFICIENTS = (0.0125, -0.003, 0.0004, 0.0)
@@ -150,6 +155,17 @@ class VisualizationTests(unittest.TestCase):
             colors,
             np.array([COUNTERCLOCKWISE_COLOR, CLOCKWISE_COLOR]),
         )
+
+    def test_interaction_curve_samples_checkpoint_force_law(self) -> None:
+        distance, force = interaction_curve(
+            coefficients=np.asarray(TEST_COEFFICIENTS),
+            powers=np.asarray(TEST_POWERS),
+            maximum_distance=5.0,
+        )
+        self.assertEqual(distance.shape, (400,))
+        self.assertEqual(force.shape, (400,))
+        self.assertGreater(distance[0], 0.0)
+        self.assertTrue(np.isfinite(force).all())
 
 
 class LossTests(unittest.TestCase):
